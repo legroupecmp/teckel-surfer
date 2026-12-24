@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>La course du teckel</title>
+<meta name="claude:search" content="La course du teckel est un jeu de course sans fin à la Subway Surfers. On guide un teckel entre trois voies, on saute les niches, on évite les camions de la fourrière et on ramasse des os.">
+<style>
+html,body{margin:0;height:100%;background:#1d2440;overflow:hidden;font-family:system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block;margin:0 auto}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Jeu La course du teckel"></canvas>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const W=400,H=700,HOR=210,PY=590;
+function size(){const s=Math.min(innerWidth/W,innerHeight/H)||1,d=devicePixelRatio||1;cv.style.width=W*s+'px';cv.style.height=H*s+'px';cv.width=W*s*d;cv.height=H*s*d;g.setTransform(s*d,0,0,s*d,0,0)}
+addEventListener('resize',size);size();
+let best=0;try{best=+localStorage.getItem('teckel')||0}catch(e){}
+let state='menu',lane,x,jump,vy,slide,objs,speed,dist,bones,next,t=0,over=0;
+function reset(){lane=0;x=0;jump=0;vy=0;slide=0;objs=[];speed=14;dist=0;bones=0;next=20;over=0}
+reset();
+let ac;function beep(f,d,type){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),v=ac.createGain();o.type=type||'square';o.frequency.value=f;v.gain.setValueAtTime(.05,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(v);v.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function start(){reset();state='play';beep(520,.12)}
+function act(a){
+ if(state!=='play'){if(state==='menu'||over>.6)start();return}
+ if(a==='l'&&lane>-1){lane--;beep(300,.05,'triangle')}
+ if(a==='r'&&lane<1){lane++;beep(300,.05,'triangle')}
+ if(a==='u'&&jump===0){vy=640;slide=0;beep(440,.12,'sine')}
+ if(a==='d'){slide=.7;if(jump>0)vy=-800;beep(180,.1,'sine')}
+}
+addEventListener('keydown',e=>{const m={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'u',ArrowDown:'d',' ':'u',a:'l',d:'r',w:'u',s:'d'}[e.key];if(m){e.preventDefault();act(m)}else if(e.key==='Enter')act()});
+let p0=null;
+addEventListener('pointerdown',e=>{p0={x:e.clientX,y:e.clientY};if(state!=='play'){act();p0=null}});
+addEventListener('pointermove',e=>{if(!p0)return;const dx=e.clientX-p0.x,dy=e.clientY-p0.y;if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;act(Math.abs(dx)>Math.abs(dy)?(dx>0?'r':'l'):(dy>0?'d':'u'));p0=null});
+addEventListener('pointerup',()=>p0=null);
+
+// z = distance devant le chien ; k = échelle de perspective
+const K=z=>12/(12+Math.max(z,-6));
+const PX=(l,z)=>W/2+l*108*K(z);
+const GY=z=>HOR+(PY-HOR)*K(z);
+
+function spawn(){
+ const lanes=[-1,0,1].sort(()=>Math.random()-.5);
+ const types=['niche','camion','filet'];
+ const n=dist>150&&Math.random()<.5?2:1; // au moins un couloir reste libre
+ for(let i=0;i<n;i++)objs.push({l:lanes[i],z:90,type:types[Math.random()*3|0]});
+ const free=lanes[2];
+ for(let i=0;i<4;i++)objs.push({l:free,z:84+i*4,type:'nono'});
+}
+function update(dt){
+ t+=dt;
+ if(state==='over'){over+=dt;return}
+ if(state!=='play')return;
+ speed=Math.min(34,speed+dt*.35);
+ const d=speed*dt;dist+=d;next-=d;
+ if(next<=0){spawn();next=26+Math.random()*10}
+ x+=(lane-x)*Math.min(1,dt*16);
+ if(jump>0||vy>0){jump+=vy*dt;vy-=1900*dt;if(jump<=0){jump=0;vy=0}}
+ if(slide>0)slide-=dt;
+ for(const o of objs){
+  const before=o.z;o.z-=d;
+  if(o.got||Math.abs(o.l-x)>.5)continue;
+  if(o.type==='nono'){if(o.z<1&&before>-1){o.got=true;bones++;beep(880,.08)}}
+  else if(before>0&&o.z<=0){
+   const safe=(o.type==='niche'&&jump>45)||(o.type==='filet'&&slide>0&&jump<30);
+   if(!safe){state='over';over=0;beep(110,.5,'sawtooth');const s=score();if(s>best){best=s;try{localStorage.setItem('teckel',s)}catch(e){}}}
+  }
+ }
+ objs=objs.filter(o=>o.z>-5&&!o.got);
+}
+const score=()=>Math.floor(dist)+bones*10;
+
+function rr(x,y,w,h,r,c){g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function el(x,y,rx,ry,c,a){g.fillStyle=c;g.beginPath();g.ellipse(x,y,rx,ry,a||0,0,7);g.fill()}
+function txt(s,x,y,sz,c,al){g.font='800 '+sz+'px system-ui,sans-serif';g.textAlign=al||'center';g.lineJoin='round';g.lineWidth=sz/6;g.strokeStyle='#1d2440';g.strokeText(s,x,y);g.fillStyle=c||'#fff';g.fillText(s,x,y)}
+function bone(x,y,s){g.save();g.translate(x,y);g.scale(s,s);g.rotate(-.5);
+ for(const [c,m] of [['#a07c3c',3],['#fff3d1',0]]){rr(-20-m,-7-m,40+2*m,14+2*m,6,c);for(const a of[-1,1])for(const b of[-1,1])el(a*20,b*8,9+m,9+m,c)}g.restore()}
+
+function scenery(){
+ let s=g.createLinearGradient(0,0,0,HOR);s.addColorStop(0,'#5aa9e6');s.addColorStop(1,'#ffe3c2');g.fillStyle=s;g.fillRect(0,0,W,HOR+2);
+ el(320,75,30,30,'#fff1a8');
+ for(let i=0;i<8;i++){const h=40+(i*37%60);rr(i*55-10,HOR-h,48,h+4,4,['#8d7bb5','#b0719a','#6c8ebf'][i%3]);for(let j=0;j<3;j++)rr(i*55+j*12-4,HOR-h+10,7,9,1,'#ffe9a6')}
+ g.fillStyle='#6fbf5f';g.fillRect(0,HOR,W,H-HOR);
+ quad(-1.65,1.65,'#cfc6b8');quad(-1.5,1.5,'#5b5f72');
+ const off=dist%8;
+ for(let z=80;z>-6;z-=8){const a=z-off,b=a+3.5;for(const l of[-.5,.5]){g.fillStyle='#f4efdc';g.beginPath();g.moveTo(PX(l-.025,a),GY(a));g.lineTo(PX(l+.025,a),GY(a));g.lineTo(PX(l+.025,b),GY(b));g.lineTo(PX(l-.025,b),GY(b));g.fill()}}
+ for(let i=9;i>=0;i--){const z=i*10-(dist%10);if(z<-4)continue;const k=K(z);for(const l of[-2.2,2.2]){const X=PX(l,z),Y=GY(z);rr(X-5*k,Y-55*k,10*k,55*k,3*k,'#7a5234');el(X,Y-75*k,35*k,38*k,'#3f8f4a');for(const q of[-12,8])el(X+q*k,Y-(75+q)*k,5*k,5*k,'#e8473f')}}
+}
+function quad(a,b,c){g.fillStyle=c;g.beginPath();g.moveTo(PX(a,120),GY(120));g.lineTo(PX(b,120),GY(120));g.lineTo(PX(b,-5),GY(-5));g.lineTo(PX(a,-5),GY(-5));g.fill()}
+
+function obstacle(o){
+ const k=K(o.z);g.save();g.translate(PX(o.l,o.z),GY(o.z));g.scale(k,k);
+ if(o.type==='nono'){el(0,0,18,5,'#0003');bone(0,-30+Math.sin(t*6+o.z)*4,.85)}
+ else if(o.type==='niche'){
+  el(0,0,50,9,'#0004');rr(-38,-46,76,46,4,'#c47a3d');
+  g.fillStyle='#b8322f';g.beginPath();g.moveTo(-48,-42);g.lineTo(0,-78);g.lineTo(48,-42);g.fill();
+  rr(-16,-33,32,33,[16,16,0,0],'#3a2414');txt('SAUTE',0,-48,13,'#fff')}
+ else if(o.type==='camion'){
+  el(0,0,56,10,'#0005');for(const s of[-1,1])rr(s*36-10,-18,20,20,6,'#161616');
+  rr(-48,-135,96,122,12,'#e9e9ee');rr(-38,-124,76,42,7,'#33415c');
+  g.strokeStyle='#141414';g.lineWidth=5;for(const s of[-1,1]){g.beginPath();g.moveTo(s*30,-112);g.lineTo(s*8,-103);g.stroke();el(s*18,-99,5,5,'#ff5a4d')}
+  rr(-48,-72,96,24,0,'#d9342b');txt('FOURRIÈRE',0,-54,15,'#fff');
+  for(const s of[-1,1])el(s*32,-30,9,7,'#ffd54a')}
+ else{
+  el(0,0,50,8,'#0003');for(const s of[-1,1])rr(s*48-4,-112,8,112,3,'#6b4a2b');
+  rr(-48,-106,96,60,4,'#2a7f7a55');g.strokeStyle='#eafffb';g.lineWidth=2;g.beginPath();
+  for(let i=-48;i<=48;i+=16){g.moveTo(i,-106);g.lineTo(i,-46)}for(let j=-106;j<=-46;j+=15){g.moveTo(-48,j);g.lineTo(48,j)}g.stroke();
+  rr(-42,-88,84,24,6,'#d9342b');txt('GLISSE',0,-70,16,'#fff')}
+ g.restore();
+}
+// teckel vu de dos
+function dog(){
+ const X=PX(x,0),run=state==='play'?Math.sin(t*20):0,low=slide>0&&jump<30;
+ el(X,PY+4,34-jump/12,9,'#0004');
+ g.save();g.translate(X,PY-jump);if(low)g.scale(1.15,.62);
+ const B='#a4561f',D='#6e3612',C='#e09a55';
+ // tête devant (plus loin)
+ el(0,-92,23,22,B);for(const s of[-1,1])el(s*26,-84+run*s*4,11,25,D,s*-.35);
+ // long corps
+ rr(-22,-90,44,60,22,B);
+ rr(-18,-78,36,9,4,'#d9342b');
+ // petites pattes
+ for(const s of[-1,1]){rr(s*22-8,-20+Math.max(0,run*s)*-9,16,22,7,D);el(s*22,1+Math.max(0,run*s)*-9,10,6,C)}
+ // derrière
+ el(0,-34,31,26,B);el(-12,-24,10,12,C);el(12,-24,10,12,C);
+ // queue
+ g.strokeStyle=D;g.lineWidth=9;g.lineCap='round';g.beginPath();g.moveTo(0,-44);g.quadraticCurveTo(Math.sin(t*16)*8,-66,Math.sin(t*16)*20,-72);g.stroke();
+ g.restore();
+}
+function catcher(X,Y){g.save();g.translate(X,Y);
+ for(const s of[-1,1])rr(s*14-8,-42,16,42,6,'#2c3550');rr(-28,-108,56,70,16,'#4a7a52');el(0,-128,22,22,'#f2c29b');
+ rr(-26,-154,52,18,8,'#33415c');for(const s of[-1,1]){g.strokeStyle='#222';g.lineWidth=4;g.beginPath();g.moveTo(s*14,-140);g.lineTo(s*3,-133);g.stroke();el(s*8,-129,3,3,'#222')}
+ rr(-10,-118,20,5,2,'#5a2f1a');
+ g.strokeStyle='#8a6238';g.lineWidth=6;g.beginPath();g.moveTo(24,-80);g.lineTo(66,-140);g.stroke();
+ g.strokeStyle='#eee';g.lineWidth=3;g.beginPath();g.ellipse(76,-156,22,26,.6,0,7);g.stroke();g.lineWidth=1;g.beginPath();for(let i=-14;i<=14;i+=9){g.moveTo(76+i,-176);g.lineTo(76+i,-136);g.moveTo(56,-156+i);g.lineTo(96,-156+i)}g.stroke();
+ g.restore()}
+
+function draw(){
+ scenery();
+ const list=[...objs].sort((a,b)=>b.z-a.z);
+ list.filter(o=>o.z>=0).forEach(obstacle);
+ dog();
+ list.filter(o=>o.z<0).forEach(obstacle);
+ if(state==='play'){
+  if(dist<25)catcher(70,H+60-dist*-4);
+  txt('Score '+score(),16,36,24,'#fff','left');bone(W-80,28,.7);txt('× '+bones,W-52,37,24,'#ffe9a6','left');
+  if(dist<40){txt('Glisse ← → pour changer de voie',W/2,120,18);txt('↑ sauter      ↓ se baisser',W/2,148,18)}
+ }else{
+  g.fillStyle='#1d244099';g.fillRect(0,0,W,H);
+  if(state==='menu'){
+   txt('La course',W/2,150,46,'#ffe9a6');txt('du teckel',W/2,200,46,'#ffe9a6');
+   bone(70,250,1.2);bone(330,250,1.2);
+   txt('Sauve-toi de la fourrière !',W/2,260,19);
+   txt('← →  changer de voie',W/2,325,20);txt('↑  sauter les niches',W/2,358,20);txt('↓  passer sous les filets',W/2,391,20);txt('Évite les camions',W/2,424,20);
+   txt('Touche pour jouer',W/2,490,28,'#7dffa0');
+  }else{
+   txt('Attrapé !',W/2,170,52,'#ff7a6b');catcher(W/2-30,400);
+   txt('Score : '+score(),W/2,450,30);txt(bones+' nonos ramassés',W/2,487,20,'#ffe9a6');txt('Record : '+best,W/2,519,20);
+   if(over>.6)txt('Touche pour rejouer',W/2,665,26,'#7dffa0');
+  }
+ }
+}
+let last=0;
+function loop(ms){const dt=Math.min(.05,(ms-last)/1000||0);last=ms;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
